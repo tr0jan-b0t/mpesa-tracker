@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M-Pesa Portfolio Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .tab-active {
+            background-color: #2BB673;
+            color: white;
+        }
+        .tab-inactive {
+            background-color: #e5e7eb;
+            color: #4b5563;
+        }
+        .tab-inactive:hover {
+            background-color: #d1d5db;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-green-600 to-green-700 text-white rounded-2xl p-8 mb-8 shadow-lg">
+            <div class="flex items-center">
+                <div class="w-16 h-16 bg-white bg-opacity-20 rounded-full flex items-center justify-center mr-4">
+                    <span class="text-3xl">💰</span>
+                </div>
+                <div>
+                    <h1 class="text-3xl font-bold">M-Pesa Portfolio Tracker</h1>
+                    <p class="mt-2 opacity-90">Track your spending, get AI savings advice, and reach your financial goals</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Upload Tabs -->
+        <div class="bg-white rounded-xl shadow-md mb-8">
+            <div class="flex border-b">
+                <button id="csvTab" class="tab-active px-6 py-3 rounded-t-lg font-medium transition" onclick="switchTab('csv')">
+                    📄 Upload CSV
+                </button>
+                <button id="pdfTab" class="tab-inactive px-6 py-3 rounded-t-lg font-medium transition" onclick="switchTab('pdf')">
+                    📑 Upload PDF
+                </button>
+            </div>
+            
+            <div class="p-6">
+                <!-- CSV Upload -->
+                <div id="csvUpload" class="upload-section">
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                        <div class="text-4xl mb-3">📊</div>
+                        <p class="text-gray-600 mb-4">Upload your M-Pesa CSV statement</p>
+                        <input type="file" id="csvFile" accept=".csv" class="hidden">
+                        <button onclick="document.getElementById('csvFile').click()" class="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700">
+                            Choose CSV File
+                        </button>
+                        <p id="csvFileName" class="text-sm text-gray-500 mt-3"></p>
+                        <button onclick="uploadCSV()" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 mt-4">
+                            Upload & Analyze
+                        </button>
+                    </div>
+                </div>
+
+                <!-- PDF Upload -->
+                <div id="pdfUpload" class="upload-section hidden">
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                        <div class="text-4xl mb-3">📑</div>
+                        <p class="text-gray-600 mb-2">Upload your M-Pesa PDF statement</p>
+                        <p class="text-sm text-gray-400 mb-4">The PDF is password protected with your ID number</p>
+                        <input type="file" id="pdfFile" accept=".pdf" class="hidden">
+                        <button onclick="document.getElementById('pdfFile').click()" class="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700">
+                            Choose PDF File
+                        </button>
+                        <p id="pdfFileName" class="text-sm text-gray-500 mt-3"></p>
+                        <input type="password" id="pdfPassword" placeholder="Enter your ID Number (password)" class="w-full max-w-md mx-auto mt-4 p-2 border rounded-lg">
+                        <button onclick="uploadPDF()" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 mt-4">
+                            Upload & Analyze
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Result Message -->
+        <div id="resultMessage" class="mb-6 hidden"></div>
+
+        <!-- Stats Row -->
+        <div class="grid md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-white rounded-xl shadow-md p-6">
+                <h2 class="text-xl font-bold mb-4">📊 Spending by Category</h2>
+                <canvas id="spendingChart" height="250"></canvas>
+            </div>
+            <div class="bg-white rounded-xl shadow-md p-6">
+                <h2 class="text-xl font-bold mb-4">🤖 AI Savings Advisor</h2>
+                <div id="advice" class="text-gray-700 whitespace-pre-line"></div>
+                <button onclick="refreshAdvice()" class="mt-4 text-green-600 text-sm hover:text-green-700">Refresh Advice ↻</button>
+            </div>
+        </div>
+
+        <!-- Transactions Table -->
+        <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold">🕒 Recent Transactions</h2>
+                <button onclick="clearData()" class="text-red-500 text-sm hover:text-red-700">Clear All Data</button>
+            </div>
+            <div id="transactions" class="overflow-x-auto"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        let chart = null;
+
+        function switchTab(tab) {
+            const csvTab = document.getElementById('csvTab');
+            const pdfTab = document.getElementById('pdfTab');
+            const csvUpload = document.getElementById('csvUpload');
+            const pdfUpload = document.getElementById('pdfUpload');
+
+            if (tab === 'csv') {
+                csvTab.className = 'tab-active px-6 py-3 rounded-t-lg font-medium transition';
+                pdfTab.className = 'tab-inactive px-6 py-3 rounded-t-lg font-medium transition';
+                csvUpload.classList.remove('hidden');
+                pdfUpload.classList.add('hidden');
+            } else {
+                pdfTab.className = 'tab-active px-6 py-3 rounded-t-lg font-medium transition';
+                csvTab.className = 'tab-inactive px-6 py-3 rounded-t-lg font-medium transition';
+                pdfUpload.classList.remove('hidden');
+                csvUpload.classList.add('hidden');
+            }
+        }
+
+        // File selection handlers
+        document.getElementById('csvFile').addEventListener('change', function(e) {
+            const fileName = e.target.files[0]?.name;
+            document.getElementById('csvFileName').innerText = fileName || '';
+        });
+
+        document.getElementById('pdfFile').addEventListener('change', function(e) {
+            const fileName = e.target.files[0]?.name;
+            document.getElementById('pdfFileName').innerText = fileName || '';
+        });
+
+        async function uploadCSV() {
+            const fileInput = document.getElementById('csvFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                showMessage('Please select a CSV file first', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            showMessage('Uploading and analyzing CSV...', 'info');
+
+            try {
+                const response = await fetch(`${API_URL}/upload-csv`, { method: 'POST', body: formData });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showMessage(`✅ ${data.message}`, 'success');
+                    loadData();
+                } else {
+                    showMessage(`❌ ${data.detail}`, 'error');
+                }
+            } catch (error) {
+                showMessage(`❌ Upload failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function uploadPDF() {
+            const fileInput = document.getElementById('pdfFile');
+            const file = fileInput.files[0];
+            const password = document.getElementById('pdfPassword').value;
+            
+            if (!file) {
+                showMessage('Please select a PDF file first', 'error');
+                return;
+            }
+
+            if (!password) {
+                showMessage('Please enter your ID number as the password', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('password', password);
+
+            showMessage('Uploading and analyzing PDF...', 'info');
+
+            try {
+                const response = await fetch(`${API_URL}/upload-pdf`, { method: 'POST', body: formData });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showMessage(`✅ ${data.message}`, 'success');
+                    loadData();
+                } else {
+                    showMessage(`❌ ${data.detail}`, 'error');
+                }
+            } catch (error) {
+                showMessage(`❌ Upload failed: ${error.message}`, 'error');
+            }
+        }
+
+        function showMessage(message, type) {
+            const msgDiv = document.getElementById('resultMessage');
+            msgDiv.className = `mb-6 p-4 rounded-lg ${
+                type === 'success' ? 'bg-green-100 text-green-700' :
+                type === 'error' ? 'bg-red-100 text-red-700' :
+                'bg-blue-100 text-blue-700'
+            }`;
+            msgDiv.innerHTML = message;
+            msgDiv.classList.remove('hidden');
+            
+            setTimeout(() => {
+                msgDiv.classList.add('hidden');
+            }, 5000);
+        }
+
+        async function loadData() {
+            try {
+                // Load summary for chart
+                const summaryRes = await fetch(`${API_URL}/summary`);
+                const summary = await summaryRes.json();
+                
+                if (summary.spending && Object.keys(summary.spending).length > 0) {
+                    const categories = Object.keys(summary.spending);
+                    const amounts = Object.values(summary.spending);
+                    
+                    if (chart) chart.destroy();
+                    const ctx = document.getElementById('spendingChart').getContext('2d');
+                    chart = new Chart(ctx, {
+                        type: 'bar',
+                        data: { 
+                            labels: categories, 
+                            datasets: [{ 
+                                label: 'Spending (KES)', 
+                                data: amounts, 
+                                backgroundColor: '#2BB673',
+                                borderRadius: 8
+                            }] 
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: true,
+                            plugins: {
+                                legend: { position: 'top' },
+                                tooltip: { callbacks: { label: (ctx) => `KES ${ctx.raw.toLocaleString()}` } }
+                            }
+                        }
+                    });
+                } else {
+                    if (chart) chart.destroy();
+                    chart = null;
+                }
+
+                // Load advice
+                await refreshAdvice();
+
+                // Load transactions
+                const transRes = await fetch(`${API_URL}/transactions`);
+                const transactions = await transRes.json();
+                
+                if (transactions.length > 0) {
+                    let html = '<table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="text-left py-3 px-2">Date</th><th class="text-left py-3 px-2">Description</th><th class="text-left py-3 px-2">Category</th><th class="text-right py-3 px-2">Amount</th></tr></thead><tbody>';
+                    transactions.forEach(t => {
+                        const amountClass = t.type === 'spending' ? 'text-red-600' : 'text-green-600';
+                        const prefix = t.type === 'spending' ? '- ' : '+ ';
+                        html += `<tr class="border-b hover:bg-gray-50">
+                            <td class="py-2 px-2 text-sm">${t.date}</td>
+                            <td class="py-2 px-2 text-sm text-gray-600">${t.description.substring(0, 50)}</td>
+                            <td class="py-2 px-2"><span class="bg-green-100 text-green-700 px-2 py-1 rounded-full text-xs">${t.category}</span></td>
+                            <td class="py-2 px-2 text-right font-bold ${amountClass}">${prefix}KES ${t.amount.toLocaleString()}</td>
+                        </tr>`;
+                    });
+                    html += '</tbody></table>';
+                    document.getElementById('transactions').innerHTML = html;
+                } else {
+                    document.getElementById('transactions').innerHTML = '<p class="text-gray-500 text-center py-8">No transactions yet. Upload a CSV or PDF file to get started.</p>';
+                }
+            } catch (error) {
+                console.error('Error loading data:', error);
+            }
+        }
+
+        async function refreshAdvice() {
+            try {
+                const adviceRes = await fetch(`${API_URL}/advice`);
+                const advice = await adviceRes.json();
+                document.getElementById('advice').innerHTML = `<p class="text-lg leading-relaxed">💡 ${advice.advice.replace(/\n/g, '<br>')}</p>`;
+            } catch (error) {
+                console.error('Error loading advice:', error);
+            }
+        }
+
+        async function clearData() {
+            if (confirm('Are you sure you want to clear all transaction data? This cannot be undone.')) {
+                try {
+                    await fetch(`${API_URL}/transactions`, { method: 'DELETE' });
+                    showMessage('All data cleared successfully', 'success');
+                    loadData();
+                } catch (error) {
+                    showMessage('Error clearing data', 'error');
+                }
+            }
+        }
+
+        // Load data on page load
+        loadData();
+    </script>
+</body>
+</html>
